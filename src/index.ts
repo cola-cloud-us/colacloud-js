@@ -75,6 +75,7 @@ export type {
   ColaDetail,
   ColaImage,
   ColaBarcode,
+  ColaProductionActivity,
   ColaListParams,
 
   // Permittee types

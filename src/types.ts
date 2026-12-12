@@ -170,7 +170,21 @@ export interface ColaBarcode {
 }
 
 /**
- * Full details for a COLA including images and barcodes
+ * One credited activity on a domestic filing. A role can have several rows.
+ */
+export interface ColaProductionActivity {
+  activity: 'distilled' | 'brewed' | 'bottled' | 'packed' | 'produced' | 'blended';
+  company_name: string | null;
+  /** Canonical lowercase locality within the state. */
+  city: string | null;
+  /** Lowercase two-letter state abbreviation. A bottler may give its business address. */
+  state: string | null;
+  /** Permit or plant identifier for the credited activity. */
+  permit_number: string | null;
+}
+
+/**
+ * Full details for a COLA including images, barcodes and production activities.
  */
 export interface ColaDetail extends ColaSummary {
   /** Product class ID */
@@ -248,6 +262,8 @@ export interface ColaDetail extends ColaSummary {
   images: ColaImage[];
   /** All barcodes found on this COLA's images */
   barcodes: ColaBarcode[];
+  /** Empty when no rows are available. Older responses can omit this field. */
+  production_activities?: ColaProductionActivity[];
 }
 
 /**

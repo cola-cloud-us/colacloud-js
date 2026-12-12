@@ -98,6 +98,11 @@ console.log(cola.brand_name);
 console.log(cola.product_name);
 console.log(cola.abv);
 
+// A single filing can credit multiple parties for the same activity.
+for (const row of cola.production_activities ?? []) {
+  console.log(row.activity, row.company_name, row.city, row.state, row.permit_number);
+}
+
 // Access images
 for (const image of cola.images) {
   console.log(image.image_url);
@@ -108,6 +113,12 @@ for (const barcode of cola.barcodes) {
   console.log(`${barcode.barcode_type}: ${barcode.barcode_value}`);
 }
 ```
+
+Detail results include `ColaProductionActivity` rows. An empty array means no
+rows are available. Older responses may omit the field. A row may identify
+only a state or only a company. Its permit can differ from the filing permit.
+A bottler's address may be its business address.
+See the [production activity definitions](https://docs.colacloud.us/data-products/snowflake#cola_production_activities).
 
 ### Async Iterator for Pagination
 

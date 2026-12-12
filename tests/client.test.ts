@@ -4,6 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ColaCloud } from '../src/client.js';
+import type { ColaProductionActivity } from '../src/index.js';
 import {
   AuthenticationError,
   NetworkError,
@@ -172,6 +173,29 @@ describe('ColaCloud', () => {
   });
 
   describe('colas.get', () => {
+    it('preserves multiple credits for one activity, sparse rows and empty results', async () => {
+      const credits: ColaProductionActivity[] = [
+        { activity: 'distilled', company_name: null, city: null, state: 'in', permit_number: null },
+        {
+          activity: 'distilled',
+          company_name: 'Test Distillery',
+          city: 'frankfort',
+          state: 'ky',
+          permit_number: 'DSP-KY-00000',
+        },
+      ];
+      const client = new ColaCloud({ apiKey: 'test-key' });
+      for (const rows of [credits, []]) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ data: { ttb_id: '12345678', production_activities: rows } }),
+          headers: new Headers(),
+        });
+        const result = await client.colas.get('12345678');
+        expect(result.production_activities).toEqual(rows);
+      }
+    });
+
     it('should fetch a single COLA', async () => {
       const mockCola = {
         ttb_id: '12345678',
