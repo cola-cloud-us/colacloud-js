@@ -63,6 +63,9 @@ export type {
 
   // Pagination
   Pagination,
+  CursorPagination,
+  SearchPage,
+  SearchDefaults,
   PaginatedResponse,
   SingleResponse,
 
@@ -77,6 +80,7 @@ export type {
   ColaBarcode,
   ColaProductionActivity,
   ColaListParams,
+  ColaListResponse,
 
   // Permittee types
   PermitteeSummary,

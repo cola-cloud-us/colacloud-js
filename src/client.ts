@@ -22,7 +22,9 @@ import type {
   ColaCloudConfig,
   ColaDetail,
   ColaListParams,
+  ColaListResponse,
   ColaSummary,
+  CursorPagination,
   FormulaProcessingTime,
   FormulaProcessingTimesParams,
   PaginatedResponse,
@@ -40,12 +42,85 @@ import type {
   RegistrationProcessingTime,
   RegistrationProcessingTimesParams,
   ResponseWithQuota,
+  SearchPage,
   SingleResponse,
   UsageStats,
 } from './types.js';
 
 const DEFAULT_BASE_URL = 'https://app.colacloud.us/api/v1';
 const DEFAULT_TIMEOUT = 30000;
+
+function searchParams(params: { page?: number; cursor?: string }): Record<string, unknown> {
+  const { page, cursor } = params;
+  if (cursor !== undefined) {
+    if ((page !== undefined && page !== 1) || typeof cursor !== 'string' || cursor.trim() !== cursor) {
+      throw new ValidationError('Use an empty or unmodified cursor without a page number.');
+    }
+    const copy = { ...params };
+    delete copy.page;
+    return copy;
+  }
+  if (page !== undefined && (!Number.isInteger(page) || page < 1 || page > 100)) {
+    throw new ValidationError("Use pages 1 through 100, or start with cursor: ''.");
+  }
+  return { ...params };
+}
+
+type ListParams<P, C extends string | undefined> = Omit<P, 'cursor'> & { cursor?: C };
+
+type IterationParams<P> = Omit<P, 'page'> & {
+  /** Stop after at most this many page requests. */
+  maxPages?: number;
+};
+
+function iterateSearch<T>(
+  client: ColaCloud,
+  path: string,
+  { maxPages, cursor, ...filters }: { maxPages?: number; cursor?: string }
+): AsyncIterable<T> {
+  if (maxPages !== undefined && (!Number.isSafeInteger(maxPages) || maxPages < 1)) {
+    throw new ValidationError('maxPages must be a positive integer.');
+  }
+  if (cursor === undefined) {
+    return createPaginatedIterator<T, typeof filters>({
+      params: filters,
+      maxPages,
+      fetchPage: async params => {
+        const { data, quota } = await client.request<PaginatedResponse<T>>(
+          'GET', path, searchParams(params)
+        );
+        return { response: data, quota };
+      },
+    });
+  }
+
+  // Each pass over the iterable needs its own continuation.
+  const first = cursor;
+  return {
+    async *[Symbol.asyncIterator]() {
+      let token = first;
+      for (let n = 0; maxPages === undefined || n < maxPages; n++) {
+        const { data: result } = await client.request<PaginatedResponse<T, CursorPagination>>(
+          'GET', path, searchParams({ ...filters, cursor: token })
+        );
+        const { mode, has_more, next_cursor } = result.pagination;
+        if (mode !== 'cursor' || typeof has_more !== 'boolean') {
+          throw new ColaCloudError('Expected cursor pagination with has_more.');
+        }
+        if (
+          has_more &&
+          (typeof next_cursor !== 'string' || !next_cursor ||
+            next_cursor === token || next_cursor.trim() !== next_cursor)
+        ) {
+          throw new ColaCloudError('Expected a new, nonempty next_cursor.');
+        }
+        yield* result.data;
+        if (!has_more || !next_cursor || result.data.length === 0) return;
+        token = next_cursor;
+      }
+    },
+  };
+}
 
 /**
  * Convert camelCase params to snake_case for API
@@ -295,27 +370,18 @@ class ColasResource {
    * @param params Search and filter parameters
    * @returns Paginated list of COLA summaries
    */
-  async list(params: ColaListParams = {}): Promise<PaginatedResponse<ColaSummary>> {
-    const result = await this.client.request<PaginatedResponse<ColaSummary>>(
-      'GET',
-      '/colas',
-      params as Record<string, unknown>
-    );
-    return result.data;
+  async list<C extends string | undefined = undefined>(
+    params?: ListParams<ColaListParams, C>
+  ): Promise<ColaListResponse<SearchPage<C>>> {
+    return (await this.listWithQuota(params)).data;
   }
 
-  /**
-   * List COLAs with quota information
-   * @param params Search and filter parameters
-   * @returns Paginated list with quota info
-   */
-  async listWithQuota(
-    params: ColaListParams = {}
-  ): Promise<ResponseWithQuota<PaginatedResponse<ColaSummary>>> {
-    return this.client.request<PaginatedResponse<ColaSummary>>(
-      'GET',
-      '/colas',
-      params as Record<string, unknown>
+  /** Return the same page together with quota information from the response headers. */
+  async listWithQuota<C extends string | undefined = undefined>(
+    params?: ListParams<ColaListParams, C>
+  ): Promise<ResponseWithQuota<ColaListResponse<SearchPage<C>>>> {
+    return this.client.request<ColaListResponse<SearchPage<C>>>(
+      'GET', '/colas', searchParams(params ?? {})
     );
   }
 
@@ -372,18 +438,8 @@ class ColasResource {
    * }
    * ```
    */
-  iterate(params: Omit<ColaListParams, 'page'> = {}): AsyncIterable<ColaSummary> {
-    return createPaginatedIterator<ColaSummary, Omit<ColaListParams, 'page'>>({
-      params,
-      fetchPage: async (p) => {
-        const result = await this.client.request<PaginatedResponse<ColaSummary>>(
-          'GET',
-          '/colas',
-          p as unknown as Record<string, unknown>
-        );
-        return { response: result.data, quota: result.quota };
-      },
-    });
+  iterate(params: IterationParams<ColaListParams> = {}): AsyncIterable<ColaSummary> {
+    return iterateSearch<ColaSummary>(this.client, '/colas', params);
   }
 }
 
@@ -398,29 +454,18 @@ class PermitteesResource {
    * @param params Search and filter parameters
    * @returns Paginated list of permittee summaries
    */
-  async list(
-    params: PermitteeListParams = {}
-  ): Promise<PaginatedResponse<PermitteeSummary>> {
-    const result = await this.client.request<PaginatedResponse<PermitteeSummary>>(
-      'GET',
-      '/permittees',
-      params as Record<string, unknown>
-    );
-    return result.data;
+  async list<C extends string | undefined = undefined>(
+    params?: ListParams<PermitteeListParams, C>
+  ): Promise<PaginatedResponse<PermitteeSummary, SearchPage<C>>> {
+    return (await this.listWithQuota(params)).data;
   }
 
-  /**
-   * List permittees with quota information
-   * @param params Search and filter parameters
-   * @returns Paginated list with quota info
-   */
-  async listWithQuota(
-    params: PermitteeListParams = {}
-  ): Promise<ResponseWithQuota<PaginatedResponse<PermitteeSummary>>> {
-    return this.client.request<PaginatedResponse<PermitteeSummary>>(
-      'GET',
-      '/permittees',
-      params as Record<string, unknown>
+  /** Return the same page together with quota information from the response headers. */
+  async listWithQuota<C extends string | undefined = undefined>(
+    params?: ListParams<PermitteeListParams, C>
+  ): Promise<ResponseWithQuota<PaginatedResponse<PermitteeSummary, SearchPage<C>>>> {
+    return this.client.request<PaginatedResponse<PermitteeSummary, SearchPage<C>>>(
+      'GET', '/permittees', searchParams(params ?? {})
     );
   }
 
@@ -478,18 +523,8 @@ class PermitteesResource {
    * }
    * ```
    */
-  iterate(
-    params: Omit<PermitteeListParams, 'page'> = {}
-  ): AsyncIterable<PermitteeSummary> {
-    return createPaginatedIterator<PermitteeSummary, Omit<PermitteeListParams, 'page'>>({
-      params,
-      fetchPage: async (p) => {
-        const result = await this.client.request<
-          PaginatedResponse<PermitteeSummary>
-        >('GET', '/permittees', p as unknown as Record<string, unknown>);
-        return { response: result.data, quota: result.quota };
-      },
-    });
+  iterate(params: IterationParams<PermitteeListParams> = {}): AsyncIterable<PermitteeSummary> {
+    return iterateSearch<PermitteeSummary>(this.client, '/permittees', params);
   }
 }
 

@@ -38,16 +38,46 @@ export interface Pagination {
   has_more?: boolean;
   /** Pagination mode: "cursor" or "offset" */
   mode?: string;
+  /** Numbered pages do not return a continuation token. */
+  next_cursor?: never;
+}
+
+/** Cursor responses omit numbered-page fields and totals. */
+export interface CursorPagination {
+  mode: 'cursor';
+  per_page: number;
+  has_more: boolean;
+  next_cursor: string | null;
+  page?: never;
+  pages?: never;
+  total?: never;
+}
+
+/** Preserve the numbered response type for calls without a cursor. */
+export type SearchPage<C extends string | undefined> =
+  C extends string ? CursorPagination : Pagination;
+
+export interface SearchDefaults {
+  date_range: boolean;
+  date_from: string | null;
 }
 
 /**
  * Response wrapper for paginated list endpoints
  */
-export interface PaginatedResponse<T> {
+export interface PaginatedResponse<T, P extends Pagination | CursorPagination = Pagination> {
   /** Array of items for the current page */
   data: T[];
   /** Pagination metadata */
-  pagination: Pagination;
+  pagination: P;
+}
+
+export interface ColaListResponse<P extends Pagination | CursorPagination = Pagination>
+  extends PaginatedResponse<ColaSummary, P> {
+  /** Server-supplied window, including on searches that returned no rows. */
+  defaults_applied?: SearchDefaults;
+  /** Special match mode. Absent for ordinary searches. */
+  search_mode?: string;
 }
 
 /**
@@ -101,12 +131,16 @@ export interface ColaSummary {
   brand_name: string | null;
   /** Specific product name */
   product_name: string | null;
-  /** Type of product (e.g., "DISTILLED SPIRITS", "WINE", "MALT BEVERAGES") */
+  /** TTB product type (wine, distilled spirits or malt beverage) */
   product_type: string | null;
   /** Product class name */
   class_name: string | null;
   /** Origin/country of the product */
   origin_name: string | null;
+  /** Filing origin, separate from the applicant address. */
+  domestic_or_imported?: string | null;
+  /** Current filing status, independent of the approval date. */
+  application_status?: string | null;
   /** Explicit "Used on label" applicant name; null is not proof of absence. */
   applicant_trade_name?: string | null;
   /** Permit number of the applicant */
@@ -115,7 +149,7 @@ export interface ColaSummary {
   approval_date: string | null;
   /** Number of images associated with this COLA */
   image_count: number;
-  /** Whether any barcode was extracted from label images */
+  /** Whether the summary has a main barcode */
   has_barcode: boolean;
 }
 
@@ -187,6 +221,17 @@ export interface ColaProductionActivity {
  * Full details for a COLA including images, barcodes and production activities.
  */
 export interface ColaDetail extends ColaSummary {
+  /** Derived fields may differ by filing. */
+  product_facts?: Record<string, unknown> | null;
+  abv?: number | null;
+  volume?: number | null;
+  volume_unit?: string | null;
+  main_image_url?: string;
+  application_type?: string | null;
+  application_date?: string | null;
+  expiration_date?: string | null;
+  llm_category?: string | null;
+  llm_category_path?: string | null;
   /** Product class ID */
   class_id: string | null;
   /** Origin ID */
@@ -306,7 +351,11 @@ export interface ColaListParams {
   volumeMax?: number;
   /** Filter by derived container type */
   containerType?: string;
-  /** Page number (1-indexed) */
+  /** Use the default sort for cursor pagination. */
+  sort?: 'approval_date_desc' | 'approval_date_asc' | 'brand_name_asc' | 'brand_name_desc' | 'relevance_desc';
+  /** Pass an empty string to start or next_cursor to continue with unchanged filters. */
+  cursor?: string;
+  /** Page number (1 through 100). Omit in cursor mode. */
   page?: number;
   /** Items per page */
   perPage?: number;
@@ -360,7 +409,11 @@ export interface PermitteeListParams {
   state?: string;
   /** Filter by active status */
   isActive?: boolean;
-  /** Page number (1-indexed) */
+  /** Use the default sort for cursor pagination. */
+  sort?: 'colas_desc' | 'company_name_asc' | 'last_cola_desc' | 'relevance_desc';
+  /** Pass an empty string to start or next_cursor to continue with unchanged filters. */
+  cursor?: string;
+  /** Page number (1 through 100). Omit in cursor mode. */
   page?: number;
   /** Items per page */
   perPage?: number;

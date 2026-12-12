@@ -120,29 +120,43 @@ only a state or only a company. Its permit can differ from the filing permit.
 A bottler's address may be its business address.
 See the [production activity definitions](https://docs.colacloud.us/data-products/snowflake#cola_production_activities).
 
-### Async Iterator for Pagination
+### Search history and pagination
 
-Use async iterators to page through the matching query scope. Without explicit dates the API defaults to the last 365 days. Totals and page counts may be null; the iterator handles continuation. Date eligibility can fall back from approval date to application/latest-update date. Each page uses your plan allowance:
+One result represents one filing. Ordinary searches without dates start 365 days ago.
+An exact 14-digit TTB ID in `q` or a status of `expired`, `surrendered` or `revoked`
+searches all available years. Explicit approval-date bounds are inclusive and exclude
+undated filings. For dated history, use `approvalDateFrom: '2005-01-01'`. Inspect
+`defaults_applied` for the automatic lower bound and `search_mode` for a special
+match such as `ttb_id`.
+
+Numbered pages run from 1 through 100. For longer searches, keep the default sort.
+Pass an empty cursor to start, then pass the opaque continuation unchanged.
+Stop when `has_more` is false. A missing total means the count is unknown.
+Each returned row uses one list record.
 
 ```typescript
-// Iterate through all matching COLAs
-for await (const cola of client.colas.iterate({
-  q: 'vodka', approvalDateFrom: '2026-08-01', approvalDateTo: '2026-08-31',
-})) {
-  console.log(cola.ttb_id, cola.brand_name);
+const filters = {
+  brandName: 'Ceria',
+  productType: 'malt beverage',
+  approvalDateFrom: '2021-03-01',
+  approvalDateTo: '2021-03-31',
+  perPage: 1,
+};
+const first = await client.colas.list({ ...filters, cursor: '' });
+if (first.pagination.has_more && first.pagination.next_cursor) {
+  const second = await client.colas.list({ ...filters, cursor: first.pagination.next_cursor });
+  console.log(second.data[0]?.ttb_id);
 }
 
-// Collect into an array (use with caution on large datasets)
-import { collectAll, take } from 'colacloud';
-
-const allColas = await collectAll(
-  client.colas.iterate({ q: 'rare whiskey' }),
-  1000 // Optional: safety limit
-);
-
-// Take first N results
-const firstTen = await take(client.colas.iterate({ q: 'gin' }), 10);
+// Alternatively, cap automatic iteration at two pages of one row each.
+for await (const filing of client.colas.iterate({ ...filters, cursor: '', maxPages: 2 })) {
+  console.log(filing.ttb_id, filing.application_status, filing.domestic_or_imported);
+}
 ```
+
+Use `.listWithQuota()` to read one page with its remaining allowance. Both pagination
+modes also work on `client.permittees`. See the
+[registry reference](https://docs.colacloud.us/registry-reference) for examples.
 
 ### Searching Permittees
 
