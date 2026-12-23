@@ -267,9 +267,21 @@ export class ColaCloud {
           Accept: 'application/json',
         },
         signal: controller.signal,
+        // fetch would resend X-API-Key to whatever host a redirect names.
+        redirect: 'manual',
       });
 
       clearTimeout(timeoutId);
+
+      // Browsers hide a refused redirect behind an opaque response.
+      if (
+        response.type === 'opaqueredirect' ||
+        (response.status >= 300 && response.status < 400)
+      ) {
+        throw new NetworkError(
+          `Refused to follow a redirect from ${this.baseUrl}; check the baseUrl setting`
+        );
+      }
 
       // Parse quota headers
       const quota = parseQuotaHeaders(response.headers);
